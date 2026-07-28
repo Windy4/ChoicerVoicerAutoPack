@@ -87,11 +87,21 @@ def diarize(audio_wav: Path, hf_token: str | None = None) -> list[Turn]:
         pipeline = Pipeline.from_pretrained(
             "pyannote/speaker-diarization-3.1", use_auth_token=token
         )
-    annotation = pipeline(_load_waveform(audio_wav))
+    result = pipeline(_load_waveform(audio_wav))
+    annotation = _unwrap_annotation(result)
     return [
         Turn(start=turn.start, end=turn.end, label=str(label))
         for turn, _, label in annotation.itertracks(yield_label=True)
     ]
+
+
+def _unwrap_annotation(result):
+    """pyannote.audio 4.0 wraps the plain Annotation the pipeline used to
+    return in a result object exposing .speaker_diarization /
+    .exclusive_speaker_diarization instead; itertracks() lives on the
+    inner Annotation now. Older 3.x installs still return the Annotation
+    directly, which has no such attribute."""
+    return getattr(result, "speaker_diarization", result)
 
 
 def _overlap(a_start: float, a_end: float, b_start: float, b_end: float) -> float:
