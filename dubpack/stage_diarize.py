@@ -12,7 +12,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import DependencyError, UnmappedSpeakerError
+from . import DependencyError, DubpackError, UnmappedSpeakerError
 from .config import CastConfig
 from .stage_segment import Clip
 
@@ -22,6 +22,42 @@ class Turn:
     start: float
     end: float
     label: str
+
+
+def _load_waveform(path: Path) -> dict:
+    """Read a WAV file into pyannote's in-memory input format, bypassing
+    its default torchcodec-based file decoding entirely. torchcodec's
+    native DLLs frequently fail to load on Windows (version mismatches
+    with the installed PyTorch build) even though the file itself decodes
+    fine — pyannote's own warning about this names preloaded audio as the
+    workaround."""
+    import torch
+
+    try:
+        import soundfile as sf
+
+        data, sample_rate = sf.read(str(path), dtype="float32", always_2d=True)
+        waveform = torch.from_numpy(data.T.copy())
+    except ImportError:
+        import wave
+
+        import numpy as np
+
+        with wave.open(str(path), "rb") as wf:
+            n_channels = wf.getnchannels()
+            sample_width = wf.getsampwidth()
+            sample_rate = wf.getframerate()
+            raw = wf.readframes(wf.getnframes())
+        if sample_width != 2:
+            raise DubpackError(
+                f"cannot decode {path}: unsupported WAV sample width "
+                f"({sample_width * 8}-bit) — install soundfile for broader "
+                "format support: pip install soundfile"
+            ) from None
+        audio = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+        audio = audio.reshape(-1, n_channels).T if n_channels > 1 else audio.reshape(1, -1)
+        waveform = torch.from_numpy(audio.copy())
+    return {"waveform": waveform, "sample_rate": sample_rate}
 
 
 def diarize(audio_wav: Path, hf_token: str | None = None) -> list[Turn]:
@@ -51,7 +87,7 @@ def diarize(audio_wav: Path, hf_token: str | None = None) -> list[Turn]:
         pipeline = Pipeline.from_pretrained(
             "pyannote/speaker-diarization-3.1", use_auth_token=token
         )
-    annotation = pipeline(str(audio_wav))
+    annotation = pipeline(_load_waveform(audio_wav))
     return [
         Turn(start=turn.start, end=turn.end, label=str(label))
         for turn, _, label in annotation.itertracks(yield_label=True)
