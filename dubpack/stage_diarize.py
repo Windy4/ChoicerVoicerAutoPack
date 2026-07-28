@@ -40,9 +40,17 @@ def diarize(audio_wav: Path, hf_token: str | None = None) -> list[Turn]:
         raise DependencyError(
             "pyannote's pretrained pipeline is gated — pass --hf-token or set HF_TOKEN"
         )
-    pipeline = Pipeline.from_pretrained(
-        "pyannote/speaker-diarization-3.1", use_auth_token=token
-    )
+    # pyannote.audio/huggingface_hub renamed the auth keyword from
+    # use_auth_token to token across versions; try both rather than pin
+    # to one and break on whichever version isn't installed.
+    try:
+        pipeline = Pipeline.from_pretrained(
+            "pyannote/speaker-diarization-3.1", token=token
+        )
+    except TypeError:
+        pipeline = Pipeline.from_pretrained(
+            "pyannote/speaker-diarization-3.1", use_auth_token=token
+        )
     annotation = pipeline(str(audio_wav))
     return [
         Turn(start=turn.start, end=turn.end, label=str(label))
