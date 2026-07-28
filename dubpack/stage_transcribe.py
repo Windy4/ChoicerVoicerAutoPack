@@ -89,9 +89,17 @@ def transcribe(
     audio_wav: Path,
     model_size: str = "small",
     language: str | None = None,
+    device: str = "auto",
+    compute_type: str = "auto",
 ) -> Transcript:
     """Run faster-whisper with word timestamps. Model weights download on
-    first use (can be large) — mention this to users up front."""
+    first use (can be large) — mention this to users up front.
+
+    ``device="auto"`` lets ctranslate2 pick CUDA when it looks available,
+    but on machines with a GPU and no properly installed cuBLAS/cuDNN
+    (common on Windows) that raises an opaque RuntimeError deep inside
+    encode(). Fall back to CPU/int8 once before giving up.
+    """
     try:
         from faster_whisper import WhisperModel
     except ImportError:
@@ -100,14 +108,32 @@ def transcribe(
             "pip install 'dubpack[transcribe]' (or supply --transcript-json)"
         ) from None
 
-    model = WhisperModel(model_size, device="auto", compute_type="auto")
-    segments_iter, _info = model.transcribe(
-        str(audio_wav),
-        language=language,
-        word_timestamps=True,
-    )
+    try:
+        model = WhisperModel(model_size, device=device, compute_type=compute_type)
+        segments_iter, _info = model.transcribe(
+            str(audio_wav),
+            language=language,
+            word_timestamps=True,
+        )
+        raw_segments = list(segments_iter)  # force evaluation inside the try
+    except RuntimeError as exc:
+        if device != "cpu":
+            print(
+                f"      warning: {device}/{compute_type} transcription failed "
+                f"({exc}); retrying on CPU (int8) — this is usually a missing "
+                "CUDA/cuBLAS/cuDNN install, not a real problem with your audio"
+            )
+            model = WhisperModel(model_size, device="cpu", compute_type="int8")
+            segments_iter, _info = model.transcribe(
+                str(audio_wav),
+                language=language,
+                word_timestamps=True,
+            )
+            raw_segments = list(segments_iter)
+        else:
+            raise
     segments = []
-    for seg in segments_iter:
+    for seg in raw_segments:
         words = [
             Word(start=w.start, end=w.end, text=w.word.strip())
             for w in (seg.words or [])

@@ -68,6 +68,14 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--whisper-model", default="small", help="faster-whisper model size")
     b.add_argument("--language", help="force transcription language (default: autodetect)")
     b.add_argument(
+        "--device", default="auto", choices=["auto", "cpu", "cuda"],
+        help="faster-whisper device (default: auto, falls back to CPU on failure)",
+    )
+    b.add_argument(
+        "--compute-type", default="auto",
+        help="faster-whisper compute type, e.g. int8/float16 (default: auto)",
+    )
+    b.add_argument(
         "--transcript-json", type=Path,
         help="reuse an existing transcript JSON instead of running Whisper",
     )
@@ -151,7 +159,9 @@ def build_one(video: Path, pack_dir: Path, cast: CastConfig, args: argparse.Name
     else:
         print(f"[4/8] transcribing with faster-whisper ({args.whisper_model}) — "
               "model download on first run")
-        transcript = transcribe(speech_wav, args.whisper_model, args.language)
+        transcript = transcribe(
+            speech_wav, args.whisper_model, args.language, args.device, args.compute_type
+        )
     transcript.save(transcript_path)
 
     print("[5/8] segmenting into clips")
