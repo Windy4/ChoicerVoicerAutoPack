@@ -62,25 +62,32 @@ def _grab_frame(video: Path, t: float, dest: Path) -> None:
 
 
 def _try_face_crop(image_path: Path) -> None:
+    """Best-effort only: the plain frame grab is already saved at
+    image_path, so any failure here (missing cv2.data on some
+    opencv-python-headless builds, no cascade file, etc.) just leaves
+    that plain grab in place instead of aborting the build."""
     try:
         import cv2
     except ImportError:
         return
-    img = cv2.imread(str(image_path))
-    if img is None:
+    try:
+        img = cv2.imread(str(image_path))
+        if img is None:
+            return
+        cascade = cv2.CascadeClassifier(
+            cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
+        )
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        faces = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5)
+        if len(faces) == 0:
+            return
+        x, y, w, h = max(faces, key=lambda f: f[2] * f[3])
+        # Pad the detected box by 40% and clamp to the frame.
+        pad_w, pad_h = int(w * 0.4), int(h * 0.4)
+        x0 = max(0, x - pad_w)
+        y0 = max(0, y - pad_h)
+        x1 = min(img.shape[1], x + w + pad_w)
+        y1 = min(img.shape[0], y + h + pad_h)
+        cv2.imwrite(str(image_path), img[y0:y1, x0:x1])
+    except Exception:
         return
-    cascade = cv2.CascadeClassifier(
-        cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
-    )
-    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    faces = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5)
-    if len(faces) == 0:
-        return
-    x, y, w, h = max(faces, key=lambda f: f[2] * f[3])
-    # Pad the detected box by 40% and clamp to the frame.
-    pad_w, pad_h = int(w * 0.4), int(h * 0.4)
-    x0 = max(0, x - pad_w)
-    y0 = max(0, y - pad_h)
-    x1 = min(img.shape[1], x + w + pad_w)
-    y1 = min(img.shape[0], y + h + pad_h)
-    cv2.imwrite(str(image_path), img[y0:y1, x0:x1])
