@@ -1,0 +1,16 @@
+# Cast config for dubpack — the one piece of human input the tool can't
+# infer: who each voice belongs to and which portrait goes with it.
+
+pack:
+  title: "My Pack"
+  authors: ["YourName"]
+  readme: "Optional description shown in-game"
+  icon: TungTung.png        # a file that ends up inside the pack folder
+
+characters:
+  Deku:
+    image: Deku.png          # copied into the pack; omit to auto-crop from video
+    aliases: ["deku", "SPEAKER_00"]   # diarization labels to map onto this character
+  Tung Tung:
+    image: TripleT.png
+    aliases: ["tung tung", "SPEAKER_01"]
